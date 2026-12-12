@@ -11,6 +11,14 @@
     "heyya:chara": {
       "stand_type": "heyya:hey_ya",
       "color": "0xB02A2A"
+    },
+    "heyya:verity": {
+      "stand_type": "heyya:hey_ya",
+      "color": "0xF5F20A"
+    },
+    "heyya:capri": {
+      "stand_type": "heyya:hey_ya",
+      "color": "0x01F66F"
     }
   }
 }

@@ -145,5 +145,36 @@
         "stream": true
       }
     ]
+  },
+  "verity_dance_music": {
+    "sounds": [
+      {
+        "name": "heyya:verity_dance_music",
+        "stream": true
+      }
+    ]
+  },
+  "capri_dance_music": {
+    "sounds": [
+      {
+        "name": "heyya:capri_dance",
+        "stream": true
+      }
+    ]
+  },
+  "hey_ya_capri_talk_1": {
+    "sounds": [
+      "heyya:capri_talk_1"
+    ]
+  },
+  "hey_ya_capri_talk_2": {
+    "sounds": [
+      "heyya:capri_talk_2"
+    ]
+  },
+  "hey_ya_capri_talk_3": {
+    "sounds": [
+      "heyya:capri_talk_3"
+    ]
   }
 }
