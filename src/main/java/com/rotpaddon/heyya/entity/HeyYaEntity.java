@@ -15,6 +15,9 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.MobEntity;
 import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.boss.dragon.EnderDragonEntity;
+import net.minecraft.entity.merchant.villager.VillagerEntity;
+import net.minecraft.entity.passive.WolfEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.ServerPlayerEntity;
 import net.minecraft.network.play.server.SStopSoundPacket;
@@ -32,7 +35,10 @@ import net.minecraft.util.math.RayTraceContext;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.math.shapes.VoxelShape;
 import net.minecraft.util.math.vector.Vector3d;
+import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextFormatting;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.StringTextComponent;
 import net.minecraft.util.text.TranslationTextComponent;
 import net.minecraft.world.World;
 import net.minecraft.world.server.ServerWorld;
@@ -55,9 +61,13 @@ public class HeyYaEntity extends StandEntity {
     public static final int SKIN_DEFAULT = 0;
     public static final int SKIN_FLOWEY = 1;
     public static final int SKIN_CHARA = 2;
+    public static final int SKIN_VERITY = 3;
+    public static final int SKIN_CAPRI = 4;
     /** Id скина "Цветок" в системе скинов RotP (assets/heyya/jojo_stand_skins.json). */
     private static final ResourceLocation FLOWEY_SKIN_ID = new ResourceLocation(AddonMain.MOD_ID, "flowey");
     private static final ResourceLocation CHARA_SKIN_ID = new ResourceLocation(AddonMain.MOD_ID, "chara");
+    private static final ResourceLocation VERITY_SKIN_ID = new ResourceLocation(AddonMain.MOD_ID, "verity");
+    private static final ResourceLocation CAPRI_SKIN_ID = new ResourceLocation(AddonMain.MOD_ID, "capri");
     /** Скин "Цветок": лицо стоит на плече, поэтому он выше и чуть дальше от спины, чем обычный стенд. */
     public static final double FLOWEY_BACK_DISTANCE = 0.36;
 
@@ -73,6 +83,14 @@ public class HeyYaEntity extends StandEntity {
     /** Множитель размера скина (чуть больше, чем у обычного стенда: модель выше, 32 ед. против 29). */
     public static final float CHARA_MODEL_SCALE = 1.15F;
     public static final double FLOWEY_HANG_HEIGHT = 0.57;
+    /** Verity немного выше обычного положения, чтобы не скрывался за плечом. */
+    public static final double VERITY_HANG_HEIGHT = 0.88;
+    /** Capri парит спереди-слева от владельца, примерно на уровне головы. Отрицательный back distance = спереди. */
+    public static final double CAPRI_FRONT_DISTANCE = -0.53;
+    /** Отрицательный side offset смещает Capri влево относительно игрока. */
+    public static final double CAPRI_SIDE_OFFSET = -0.42;
+    /** Высота Capri: точка модели находится около уровня головы игрока. */
+    public static final double CAPRI_HANG_HEIGHT = 1.05;
     /** Сдвиг к правому плечу у скина (у обычного стенда SIDE_OFFSET). Больше - правее. */
     public static final double FLOWEY_SIDE_OFFSET = 0.22;
     // Озвучка скина "Цветок": длина записи в тиках + запас на затухание
@@ -96,13 +114,29 @@ public class HeyYaEntity extends StandEntity {
     // ======================= Разговор =======================
     /** Сколько обычных фраз лежит в lang-файлах (chat.heyya.hey_ya_talk.1 ... .50). */
     public static final int TALK_PHRASES_COUNT = 50;
-    /** Сколько фраз-приветствий при призыве (chat.heyya.hey_ya_summon.1 ... .3). */
-    public static final int SUMMON_PHRASES_COUNT = 3;
+    /** Сколько фраз-приветствий при призыве (chat.heyya.hey_ya_summon.1 ... .5). */
+    public static final int SUMMON_PHRASES_COUNT = 5;
     /** Пассивная реплика раз в 3 минуты (в тиках). */
     public static final int PASSIVE_TALK_INTERVAL_TICKS = 3 * 60 * 20;
 
     // Игровое время (в тиках), до которого стенд "говорит". Синхронизируется клиенту.
     private static final DataParameter<Integer> TALK_UNTIL =
+            EntityDataManager.defineId(HeyYaEntity.class, DataSerializers.INT);
+    // Время начала текущей реплики: нужно клиенту для анимации talk Verity и смены текстур Capri.
+    private static final DataParameter<Integer> TALK_START =
+            EntityDataManager.defineId(HeyYaEntity.class, DataSerializers.INT);
+    // Для Capri синхронизирует случайную эмоцию в конце реплики (15% вероятности).
+    private static final DataParameter<Boolean> CAPRI_END_FACE =
+            EntityDataManager.defineId(HeyYaEntity.class, DataSerializers.BOOLEAN);
+    // Scheduled Flowey expressions: cycle through four supplied textures for 30 seconds every 2 minutes.
+    private static final DataParameter<Integer> FLOWEY_EMOTION_INDEX =
+            EntityDataManager.defineId(HeyYaEntity.class, DataSerializers.INT);
+    private static final DataParameter<Integer> FLOWEY_EMOTION_UNTIL =
+            EntityDataManager.defineId(HeyYaEntity.class, DataSerializers.INT);
+    // Scheduled Capri expressions: cycle through textures 3-6 for 30 seconds every 2 minutes.
+    private static final DataParameter<Integer> CAPRI_EMOTION_INDEX =
+            EntityDataManager.defineId(HeyYaEntity.class, DataSerializers.INT);
+    private static final DataParameter<Integer> CAPRI_EMOTION_UNTIL =
             EntityDataManager.defineId(HeyYaEntity.class, DataSerializers.INT);
     // Номер скина (синхронизируется клиенту, чтобы рендерер выбрал нужную модель)
     private static final DataParameter<Integer> SKIN =
@@ -129,6 +163,20 @@ public class HeyYaEntity extends StandEntity {
     private boolean greeted = false;
     private int passiveTalkTimer = PASSIVE_TALK_INTERVAL_TICKS;
 
+    // Реакции на мобов: нужно непрерывно находиться рядом 60 секунд.
+    private static final double MOB_REACTION_RADIUS = 6.5D;
+    private static final int MOB_REACTION_DWELL_TICKS = 15 * 20;    private static final int DRAGON_REACTION_DWELL_TICKS = 20;
+    private static final int MOB_REACTION_COOLDOWN_TICKS = 10 * 60 * 20;
+    private UUID trackedDogId;
+    private int dogNearbySince = -1;
+    private int lastDogReactionTick = -MOB_REACTION_COOLDOWN_TICKS;
+    private UUID trackedVillagerId;
+    private int villagerNearbySince = -1;
+    private int lastVillagerReactionTick = -MOB_REACTION_COOLDOWN_TICKS;
+    private UUID trackedDragonId;
+    private int dragonNearbySince = -1;
+    private int lastDragonReactionTick = -MOB_REACTION_COOLDOWN_TICKS;
+
     // ======================= "Осторожно сзади" =======================
     private static final double WARN_RADIUS = 14.0;
     private static final int WARN_COOLDOWN_TICKS = 60;
@@ -139,10 +187,28 @@ public class HeyYaEntity extends StandEntity {
         super(type, world);
     }
 
+    /** Имя сущности соответствует выбранному скину, как у Flowey и Chara. */
+    @Override
+    public ITextComponent getName() {
+        switch (getSkin()) {
+        case SKIN_FLOWEY: return new TranslationTextComponent("entity.heyya.flowey");
+        case SKIN_CHARA: return new TranslationTextComponent("entity.heyya.chara");
+        case SKIN_VERITY: return new TranslationTextComponent("entity.heyya.verity");
+        case SKIN_CAPRI: return new TranslationTextComponent("entity.heyya.capri");
+        default: return new TranslationTextComponent("entity.heyya.hey_ya");
+        }
+    }
+
     @Override
     protected void defineSynchedData() {
         super.defineSynchedData();
         entityData.define(TALK_UNTIL, 0);
+        entityData.define(TALK_START, 0);
+        entityData.define(FLOWEY_EMOTION_INDEX, 0);
+        entityData.define(FLOWEY_EMOTION_UNTIL, 0);
+        entityData.define(CAPRI_END_FACE, false);
+        entityData.define(CAPRI_EMOTION_INDEX, 0);
+        entityData.define(CAPRI_EMOTION_UNTIL, 0);
         entityData.define(SKIN, SKIN_DEFAULT);
         entityData.define(DANCING, false);
         entityData.define(DANCE_START, 0);
@@ -163,7 +229,9 @@ public class HeyYaEntity extends StandEntity {
                 .map(power -> power.getStandInstance()
                         .map(instance -> instance.getSelectedSkin()
                                 .map(skinId -> FLOWEY_SKIN_ID.equals(skinId) ? SKIN_FLOWEY
-                                        : CHARA_SKIN_ID.equals(skinId) ? SKIN_CHARA : SKIN_DEFAULT)
+                                        : CHARA_SKIN_ID.equals(skinId) ? SKIN_CHARA
+                                        : VERITY_SKIN_ID.equals(skinId) ? SKIN_VERITY
+                                        : CAPRI_SKIN_ID.equals(skinId) ? SKIN_CAPRI : SKIN_DEFAULT)
                                 .orElse(SKIN_DEFAULT))
                         .orElse(SKIN_DEFAULT))
                 .orElse(SKIN_DEFAULT);
@@ -180,11 +248,18 @@ public class HeyYaEntity extends StandEntity {
      */
     public static Vector3d getHangPosition(LivingEntity user, float partialTick, int skin, float time) {
         double backDistance = skin == SKIN_CHARA ? CHARA_BACK_DISTANCE
-                : skin == SKIN_FLOWEY ? FLOWEY_BACK_DISTANCE : BACK_DISTANCE;
+                : skin == SKIN_FLOWEY ? FLOWEY_BACK_DISTANCE
+                : skin == SKIN_CAPRI ? CAPRI_FRONT_DISTANCE
+                : BACK_DISTANCE;
         double hangHeight = skin == SKIN_CHARA ? CHARA_HOVER_HEIGHT
-                : skin == SKIN_FLOWEY ? FLOWEY_HANG_HEIGHT : HANG_HEIGHT;
+                : skin == SKIN_FLOWEY ? FLOWEY_HANG_HEIGHT
+                : skin == SKIN_VERITY ? VERITY_HANG_HEIGHT
+                : skin == SKIN_CAPRI ? CAPRI_HANG_HEIGHT
+                : HANG_HEIGHT;
         double sideOffset = skin == SKIN_CHARA ? CHARA_SIDE_OFFSET
-                : skin == SKIN_FLOWEY ? FLOWEY_SIDE_OFFSET : SIDE_OFFSET;
+                : skin == SKIN_FLOWEY ? FLOWEY_SIDE_OFFSET
+                : skin == SKIN_CAPRI ? CAPRI_SIDE_OFFSET
+                : SIDE_OFFSET;
         double yawRad = Math.toRadians(MathHelper.rotLerp(partialTick, user.yBodyRotO, user.yBodyRot));
         double sin = Math.sin(yawRad);
         double cos = Math.cos(yawRad);
@@ -220,8 +295,38 @@ public class HeyYaEntity extends StandEntity {
     /** Запускает анимацию разговора на указанное число тиков (вызывать на сервере). */
     public void speak(int ticks) {
         if (!level.isClientSide()) {
-            entityData.set(TALK_UNTIL, (int) level.getGameTime() + ticks);
+            int now = (int) level.getGameTime();
+            entityData.set(TALK_START, now);
+            entityData.set(TALK_UNTIL, now + ticks);
+            entityData.set(CAPRI_END_FACE, getSkin() == SKIN_CAPRI && level.random.nextFloat() < 0.10F);
         }
+    }
+
+    /** Время с начала текущей реплики в секундах; используется для зацикленного клипа talk Verity и кадров Capri. */
+    public float getTalkAnimationTime(float partialTick) {
+        return Math.max(0.0F, ((float) level.getGameTime() + partialTick - entityData.get(TALK_START)) / 20.0F);
+    }
+
+    /** Current scheduled Flowey expression texture (2..5), or 0 when inactive. */
+    public int getFloweyEmotionIndex(float partialTick) {
+        float now = tickCount + partialTick;
+        return getSkin() == SKIN_FLOWEY && now < entityData.get(FLOWEY_EMOTION_UNTIL)
+                ? entityData.get(FLOWEY_EMOTION_INDEX) : 0;
+    }
+
+    /** Current scheduled Capri expression texture (3..6), or 0 when inactive. */
+    public int getCapriEmotionIndex(float partialTick) {
+        float now = tickCount + partialTick;
+        return getSkin() == SKIN_CAPRI && now < entityData.get(CAPRI_EMOTION_UNTIL)
+                ? entityData.get(CAPRI_EMOTION_INDEX) : 0;
+    }
+
+    /** Capri shows a rare expression briefly after a speech line ends. */
+    public boolean isCapriEndFace(float partialTick) {
+        float now = (float) level.getGameTime() + partialTick;
+        float end = entityData.get(TALK_UNTIL);
+        return getSkin() == SKIN_CAPRI && entityData.get(CAPRI_END_FACE)
+                && now >= end && now < end + 12.0F;
     }
 
     /** 0..1 - насколько сейчас "говорит" стенд (плавно затухает в конце). Работает и на клиенте. */
@@ -245,11 +350,12 @@ public class HeyYaEntity extends StandEntity {
         return new TranslationTextComponent(keyBase + (level.random.nextInt(count) + 1));
     }
 
-    /** Префикс ключей фраз у скина ("flowey", "chara") или null у обычного стенда. */
+    /** Префикс ключей фраз у скина ("flowey", "chara", "verity") или null у оригинального Hey Ya. */
     private String phraseSkin() {
         switch (getSkin()) {
         case SKIN_FLOWEY: return "flowey";
         case SKIN_CHARA: return "chara";
+        case SKIN_VERITY: return "verity";
         default: return null;
         }
     }
@@ -257,14 +363,21 @@ public class HeyYaEntity extends StandEntity {
     /** Сколько фраз каждого вида у скина (ключи chat.heyya.<скин>_<вид>.1 ... .N в lang-файлах). */
     private static int skinPhraseCount(String skin, String kind) {
         boolean chara = "chara".equals(skin);
+        boolean verity = "verity".equals(skin);
         switch (kind) {
         case "summon": return 4;
-        case "talk": return chara ? 14 : 7;
-        case "motivation": return chara ? 5 : 3;
+        case "talk": return verity ? TALK_PHRASES_COUNT : chara ? 14 : 7;
+        case "motivation": return verity ? DEFAULT_MOTIVATION_PHRASES : chara ? 5 : 3;
         case "find": return 2;
-        case "calm": return chara ? 4 : 3;
+        case "calm": return verity ? DEFAULT_CALM_PHRASES : chara ? 4 : 3;
         default: return 1;
         }
+    }
+
+    /** Ключ сообщения Hey Ya с автоматической заменой на отдельный набор реплик выбранного скина. */
+    public String phraseKey(String heyYaSuffix) {
+        String skin = phraseSkin();
+        return "chat.heyya." + (skin != null ? skin : "hey_ya") + "_" + heyYaSuffix;
     }
 
     /** Случайная фраза вида kind: у скина своя, у обычного стенда - из defaultBase. */
@@ -276,6 +389,9 @@ public class HeyYaEntity extends StandEntity {
 
     /** Фраза мотивации. */
     public TranslationTextComponent motivationMessage() {
+        if (getSkin() == SKIN_CAPRI) {
+            return numbered("chat.heyya.capri_motivation.", 5);
+        }
         return skinPhrase("motivation", "chat.heyya.hey_ya_motivation.", DEFAULT_MOTIVATION_PHRASES);
     }
 
@@ -286,12 +402,21 @@ public class HeyYaEntity extends StandEntity {
 
     /** Фраза при находке руды ("Ты пропустил это!"). */
     public TranslationTextComponent oreFoundMessage() {
+        if (getSkin() == SKIN_CAPRI) {
+            return new TranslationTextComponent("chat.heyya.capri_find");
+        }
+        if (getSkin() == SKIN_VERITY) {
+            return new TranslationTextComponent("chat.heyya.verity_ore_sense.found");
+        }
         return phraseSkin() != null ? skinPhrase("find", "", 1)
                 : new TranslationTextComponent("chat.heyya.hey_ya_ore_sense.found");
     }
 
     /** Фраза при включении/выключении охраны спины. */
     public TranslationTextComponent watchBehindMessage(boolean enabled) {
+        if (getSkin() == SKIN_CAPRI) {
+            return new TranslationTextComponent("chat.heyya.capri_behind." + (enabled ? "on" : "off"));
+        }
         String skin = phraseSkin();
         String key = (skin != null ? "chat.heyya." + skin + "_behind." : "chat.heyya.hey_ya_behind.") + (enabled ? "on" : "off");
         return new TranslationTextComponent(key);
@@ -305,9 +430,16 @@ public class HeyYaEntity extends StandEntity {
             speak(ticks, InitSounds.charaTalk(i));
             return;
         }
-        if (getSkin() == SKIN_FLOWEY) {
+        if (getSkin() == SKIN_CAPRI) {
+            int i = level.random.nextInt(3);
+            int ticks = i == 0 ? CHARA_TALK_1_TICKS : (i == 1 ? CHARA_TALK_2_TICKS : CHARA_TALK_3_TICKS);
+            speak(ticks, InitSounds.capriTalk(i));
+            return;
+        }
+        if (getSkin() == SKIN_FLOWEY || getSkin() == SKIN_VERITY) {
             int i = level.random.nextInt(3);
             int ticks = i == 0 ? FLOWEY_TALK_1_TICKS : (i == 1 ? FLOWEY_TALK_2_TICKS : FLOWEY_TALK_3_TICKS);
+            // Verity deliberately reuses Flowey's voice recordings; Hey Ya!'s original voice stays unchanged.
             speak(ticks, InitSounds.floweyTalk(i));
             return;
         }
@@ -319,9 +451,10 @@ public class HeyYaEntity extends StandEntity {
     public void sayRandomPhrase() {
         LivingEntity user = getUser();
         if (user instanceof PlayerEntity) {
-            ((PlayerEntity) user).displayClientMessage(
-                    skinPhrase("talk", "chat.heyya.hey_ya_talk.", TALK_PHRASES_COUNT)
-                    .withStyle(TextFormatting.YELLOW), false);
+            TranslationTextComponent line = getSkin() == SKIN_CAPRI
+                    ? numbered("chat.heyya.capri_talk.", 4)
+                    : skinPhrase("talk", "chat.heyya.hey_ya_talk.", TALK_PHRASES_COUNT);
+            ((PlayerEntity) user).displayClientMessage(line.withStyle(TextFormatting.YELLOW), false);
         }
         sayTalk();
     }
@@ -329,9 +462,13 @@ public class HeyYaEntity extends StandEntity {
     /** Приветствие при призыве: одна из 3 случайных фраз + голос. */
     private void sayGreeting(LivingEntity user) {
         if (user instanceof PlayerEntity) {
-            ((PlayerEntity) user).displayClientMessage(
-                    skinPhrase("summon", "chat.heyya.hey_ya_summon.", SUMMON_PHRASES_COUNT)
-                    .withStyle(TextFormatting.GOLD), false);
+            // Verity has an independent greeting namespace, like Flowey and Chara.
+            TranslationTextComponent greeting = getSkin() == SKIN_CAPRI
+                    ? new TranslationTextComponent("chat.heyya.capri_summon")
+                    : getSkin() == SKIN_VERITY
+                        ? numbered("chat.heyya.verity_summon.", 5)
+                        : skinPhrase("summon", "chat.heyya.hey_ya_summon.", SUMMON_PHRASES_COUNT);
+            ((PlayerEntity) user).displayClientMessage(greeting.withStyle(TextFormatting.GOLD), false);
         }
         sayTalk();
     }
@@ -341,6 +478,171 @@ public class HeyYaEntity extends StandEntity {
      * @param key ключ реакции: iron_tools, hot_stuff, diamonds, cover_me, the_end, nether, monster_hunter
      *            (chat.heyya.hey_ya_adv.<key>, chat.heyya.flowey_adv.<key>, chat.heyya.chara_adv.<key>)
      */
+    /** Реплика при длительной встрече с прирученным волком или жителем. */
+    public void sayMobEncounter(String mobType) {
+        if (level.isClientSide()) {
+            return;
+        }
+        LivingEntity user = getUser();
+        if (!(user instanceof PlayerEntity)) {
+            return;
+        }
+
+        String skin;
+        switch (getSkin()) {
+        case SKIN_FLOWEY: skin = "flowey"; break;
+        case SKIN_CHARA: skin = "chara"; break;
+        case SKIN_VERITY: skin = "verity"; break;
+        case SKIN_CAPRI: skin = "capri"; break;
+        default: skin = "hey_ya"; break;
+        }
+        ((PlayerEntity) user).displayClientMessage(
+                new TranslationTextComponent("chat.heyya.mob_reaction." + mobType + "." + skin)
+                        .withStyle(TextFormatting.YELLOW), false);
+        if (!isDancing()) {
+            sayTalk();
+        }
+    }
+
+    /**
+     * Следит за волками и жителями рядом с владельцем. Отсчёт сбрасывается,
+     * если моб ушёл дальше 6.5 блоков; повторная реплика каждого типа — не чаще раза в 10 минут.
+     */
+    private void updateMobEncounterReactions(LivingEntity user) {
+        if (!(user instanceof PlayerEntity) || !user.isAlive()) {
+            resetMobEncounterTracking();
+            return;
+        }
+
+        List<WolfEntity> dogs = level.getEntitiesOfClass(WolfEntity.class,
+                user.getBoundingBox().inflate(MOB_REACTION_RADIUS),
+                wolf -> wolf.isAlive() && wolf.isTame());
+        WolfEntity nearestDog = null;
+        double nearestDogDistance = Double.MAX_VALUE;
+        for (WolfEntity wolf : dogs) {
+            double distance = wolf.distanceToSqr(user);
+            if (distance < nearestDogDistance) {
+                nearestDog = wolf;
+                nearestDogDistance = distance;
+            }
+        }
+        updateOneMobEncounter(nearestDog, true);
+
+        List<VillagerEntity> villagers = level.getEntitiesOfClass(VillagerEntity.class,
+                user.getBoundingBox().inflate(MOB_REACTION_RADIUS),
+                villager -> villager.isAlive());
+        VillagerEntity nearestVillager = null;
+        double nearestVillagerDistance = Double.MAX_VALUE;
+        for (VillagerEntity villager : villagers) {
+            double distance = villager.distanceToSqr(user);
+            if (distance < nearestVillagerDistance) {
+                nearestVillager = villager;
+                nearestVillagerDistance = distance;
+            }
+        }
+        updateOneMobEncounter(nearestVillager, false);
+
+        List<EnderDragonEntity> dragons = level.getEntitiesOfClass(EnderDragonEntity.class,
+                user.getBoundingBox().inflate(MOB_REACTION_RADIUS), dragon -> dragon.isAlive());
+        EnderDragonEntity nearestDragon = null;
+        double nearestDragonDistance = Double.MAX_VALUE;
+        for (EnderDragonEntity dragon : dragons) {
+            double distance = dragon.distanceToSqr(user);
+            if (distance < nearestDragonDistance) {
+                nearestDragon = dragon;
+                nearestDragonDistance = distance;
+            }
+        }
+        updateDragonEncounter(nearestDragon);
+    }
+
+    private void updateOneMobEncounter(LivingEntity mob, boolean dog) {
+        UUID id = mob == null ? null : mob.getUUID();
+        if (dog) {
+            if (id == null) {
+                trackedDogId = null;
+                dogNearbySince = -1;
+                return;
+            }
+            if (!id.equals(trackedDogId)) {
+                trackedDogId = id;
+                dogNearbySince = tickCount;
+            }
+            if (tickCount - dogNearbySince >= MOB_REACTION_DWELL_TICKS
+                    && tickCount - lastDogReactionTick >= MOB_REACTION_COOLDOWN_TICKS) {
+                sayMobEncounter("dog");
+                lastDogReactionTick = tickCount;
+            }
+        }
+        else {
+            if (id == null) {
+                trackedVillagerId = null;
+                villagerNearbySince = -1;
+                return;
+            }
+            if (!id.equals(trackedVillagerId)) {
+                trackedVillagerId = id;
+                villagerNearbySince = tickCount;
+            }
+            if (tickCount - villagerNearbySince >= MOB_REACTION_DWELL_TICKS
+                    && tickCount - lastVillagerReactionTick >= MOB_REACTION_COOLDOWN_TICKS) {
+                sayMobEncounter("villager");
+                lastVillagerReactionTick = tickCount;
+            }
+        }
+    }
+
+    private void updateDragonEncounter(EnderDragonEntity dragon) {
+        UUID id = dragon == null ? null : dragon.getUUID();
+        if (id == null) {
+            trackedDragonId = null;
+            dragonNearbySince = -1;
+            return;
+        }
+        if (!id.equals(trackedDragonId)) {
+            trackedDragonId = id;
+            dragonNearbySince = tickCount;
+        }
+        if (tickCount - dragonNearbySince >= DRAGON_REACTION_DWELL_TICKS
+                && tickCount - lastDragonReactionTick >= MOB_REACTION_COOLDOWN_TICKS) {
+            sayMobEncounter("dragon");
+            lastDragonReactionTick = tickCount;
+        }
+    }
+
+    private void resetMobEncounterTracking() {
+        trackedDogId = null;
+        dogNearbySince = -1;
+        trackedVillagerId = null;
+        villagerNearbySince = -1;
+        trackedDragonId = null;
+        dragonNearbySince = -1;
+    }
+
+    /** Реплика выбранного скина, когда его владелец погибает. */
+    public void sayDeathReaction() {
+        if (level.isClientSide()) {
+            return;
+        }
+        LivingEntity user = getUser();
+        if (!(user instanceof PlayerEntity)) {
+            return;
+        }
+        String key;
+        switch (getSkin()) {
+        case SKIN_FLOWEY: key = "chat.heyya.death.flowey"; break;
+        case SKIN_CHARA: key = "chat.heyya.death.chara"; break;
+        case SKIN_VERITY: key = "chat.heyya.death.verity"; break;
+        case SKIN_CAPRI: key = "chat.heyya.death.capri"; break;
+        default: key = "chat.heyya.death.hey_ya"; break;
+        }
+        ((PlayerEntity) user).displayClientMessage(
+                new TranslationTextComponent(key).withStyle(TextFormatting.YELLOW), false);
+        if (!isDancing()) {
+            sayTalk();
+        }
+    }
+
     public void sayAdvancement(String key) {
         if (level.isClientSide()) {
             return;
@@ -348,7 +650,9 @@ public class HeyYaEntity extends StandEntity {
         LivingEntity user = getUser();
         if (user instanceof PlayerEntity) {
             String skin = phraseSkin();
-            String base = skin != null ? "chat.heyya." + skin + "_adv." : "chat.heyya.hey_ya_adv.";
+            String base = getSkin() == SKIN_CAPRI && "kill_streak".equals(key)
+                    ? "chat.heyya.capri_adv."
+                    : skin != null ? "chat.heyya." + skin + "_adv." : "chat.heyya.hey_ya_adv.";
             ((PlayerEntity) user).displayClientMessage(
                     new TranslationTextComponent(base + key).withStyle(TextFormatting.YELLOW), false);
         }
@@ -363,7 +667,7 @@ public class HeyYaEntity extends StandEntity {
             speak(CHARA_ORE_TICKS, InitSounds.HEY_YA_CHARA_ORE.get());
             return;
         }
-        if (getSkin() == SKIN_FLOWEY) {
+        if (getSkin() == SKIN_FLOWEY || getSkin() == SKIN_VERITY) {
             speak(FLOWEY_ORE_TICKS, InitSounds.HEY_YA_FLOWEY_ORE.get());
             return;
         }
@@ -376,7 +680,7 @@ public class HeyYaEntity extends StandEntity {
             speak(CHARA_DANGER_TICKS, InitSounds.HEY_YA_CHARA_DANGER.get());
             return;
         }
-        if (getSkin() == SKIN_FLOWEY) {
+        if (getSkin() == SKIN_FLOWEY || getSkin() == SKIN_VERITY) {
             speak(FLOWEY_DANGER_TICKS, InitSounds.HEY_YA_FLOWEY_DANGER.get());
             return;
         }
@@ -546,11 +850,18 @@ public class HeyYaEntity extends StandEntity {
      * (21.5 с) и короткий переход обратно в начальную позу, чтобы танец и музыка повторялись без рывка.
      */
     public static final int CHARA_DANCE_CYCLE_TICKS = 441;
+    /** Длина трека Verity: 121.974 с, округлено до 2440 игровых тиков. */
+    public static final int VERITY_DANCE_CYCLE_TICKS = 2440;
+    /** Capri dance track length: 262.2 seconds, rounded to game ticks. */
+    public static final int CAPRI_DANCE_CYCLE_TICKS = 5244;
 
     /** Длина круга танца в тиках для текущего скина (совпадает с длиной его музыки). */
     public int getDanceCycleTicks() {
         int skin = getSkin();
-        return skin == SKIN_FLOWEY ? FLOWEY_DANCE_CYCLE_TICKS : skin == SKIN_CHARA ? CHARA_DANCE_CYCLE_TICKS : DANCE_CYCLE_TICKS;
+        return skin == SKIN_FLOWEY ? FLOWEY_DANCE_CYCLE_TICKS
+                : skin == SKIN_CHARA ? CHARA_DANCE_CYCLE_TICKS
+                : skin == SKIN_VERITY ? VERITY_DANCE_CYCLE_TICKS
+                : skin == SKIN_CAPRI ? CAPRI_DANCE_CYCLE_TICKS : DANCE_CYCLE_TICKS;
     }
     /** Громкость музыки танца (больше 1 - слышно дальше: 2.0 примерно на 32 блока). */
     private static final float DANCE_MUSIC_VOLUME = 2.0F;
@@ -588,7 +899,7 @@ public class HeyYaEntity extends StandEntity {
      * Единственное условие: над блоком не должно быть другого блока.
      * @return null, если всё удалось, иначе сообщение для игрока о причине отказа
      */
-    public TranslationTextComponent startDanceAtLookedBlock() {
+    public ITextComponent startDanceAtLookedBlock() {
         if (level.isClientSide()) {
             return null;
         }
@@ -601,17 +912,23 @@ public class HeyYaEntity extends StandEntity {
         BlockRayTraceResult hit = level.clip(new RayTraceContext(eye, end,
                 RayTraceContext.BlockMode.COLLIDER, RayTraceContext.FluidMode.NONE, user));
         if (hit.getType() != RayTraceResult.Type.BLOCK) {
-            return new TranslationTextComponent("chat.heyya.hey_ya_dance.no_block");
+            return getSkin() == SKIN_VERITY
+                    ? new StringTextComponent("<Верити> Посмотри на блок, на который я могу встать!")
+                    : new TranslationTextComponent(phraseKey("dance.no_block"));
         }
         BlockPos pos = hit.getBlockPos();
         BlockState state = level.getBlockState(pos);
         VoxelShape shape = state.getCollisionShape(level, pos);
         if (shape.isEmpty()) {
-            return new TranslationTextComponent("chat.heyya.hey_ya_dance.no_block");
+            return getSkin() == SKIN_VERITY
+                    ? new StringTextComponent("<Верити> Посмотри на блок, на который я могу встать!")
+                    : new TranslationTextComponent(phraseKey("dance.no_block"));
         }
         BlockPos above = pos.above();
         if (!level.getBlockState(above).getCollisionShape(level, above).isEmpty()) {
-            return new TranslationTextComponent("chat.heyya.hey_ya_dance.blocked");
+            return getSkin() == SKIN_VERITY
+                    ? new StringTextComponent("<Верити> Над блоком есть другой блок — тут не потанцуешь!")
+                    : new TranslationTextComponent(phraseKey("dance.blocked"));
         }
 
         // Стенд стоит ровно на верхней грани: у обычного блока это y + 1, у плиты, снега и т.п. - их настоящая высота
@@ -647,9 +964,16 @@ public class HeyYaEntity extends StandEntity {
         if (cycle != lastMusicCycle) {
             lastMusicCycle = cycle;
             danceMusicPlaying = true;
-            level.playSound(null, getX(), getY(), getZ(),
+            LivingEntity musicListener = skin == SKIN_CHARA ? getUser() : null;
+            double musicX = musicListener != null ? musicListener.getX() : getX();
+            double musicY = musicListener != null ? musicListener.getY() : getY();
+            double musicZ = musicListener != null ? musicListener.getZ() : getZ();
+            level.playSound(null, musicX, musicY, musicZ,
                     skin == SKIN_FLOWEY ? InitSounds.FLOWEY_DANCE_MUSIC.get()
-                            : skin == SKIN_CHARA ? InitSounds.CHARA_DANCE_MUSIC.get() : InitSounds.HEY_YA_DANCE_MUSIC.get(),
+                            : skin == SKIN_CHARA ? InitSounds.CHARA_DANCE_MUSIC.get()
+                            : skin == SKIN_VERITY ? InitSounds.VERITY_DANCE_MUSIC.get()
+                            : skin == SKIN_CAPRI ? InitSounds.CAPRI_DANCE_MUSIC.get()
+                            : InitSounds.HEY_YA_DANCE_MUSIC.get(),
                     SoundCategory.RECORDS, DANCE_MUSIC_VOLUME, 1.0F);
         }
     }
@@ -664,7 +988,9 @@ public class HeyYaEntity extends StandEntity {
             SStopSoundPacket[] packets = {
                     new SStopSoundPacket(InitSounds.HEY_YA_DANCE_MUSIC.get().getLocation(), SoundCategory.RECORDS),
                     new SStopSoundPacket(InitSounds.FLOWEY_DANCE_MUSIC.get().getLocation(), SoundCategory.RECORDS),
-                    new SStopSoundPacket(InitSounds.CHARA_DANCE_MUSIC.get().getLocation(), SoundCategory.RECORDS)
+                    new SStopSoundPacket(InitSounds.CHARA_DANCE_MUSIC.get().getLocation(), SoundCategory.RECORDS),
+                    new SStopSoundPacket(InitSounds.VERITY_DANCE_MUSIC.get().getLocation(), SoundCategory.RECORDS),
+                    new SStopSoundPacket(InitSounds.CAPRI_DANCE_MUSIC.get().getLocation(), SoundCategory.RECORDS)
             };
             for (ServerPlayerEntity player : ((ServerWorld) level).players()) {
                 if (player.distanceToSqr(this) < 64.0 * 64.0) {
@@ -693,7 +1019,9 @@ public class HeyYaEntity extends StandEntity {
 
         double dx = user.getX() - spot.x;
         double dz = user.getZ() - spot.z;
-        if (dx * dx + dz * dz > 1.0E-4) {
+        int skin = getSkin();
+        boolean fixedDanceFacing = skin == SKIN_CAPRI;
+        if (!fixedDanceFacing && dx * dx + dz * dz > 1.0E-4) {
             float yaw = (float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0F;
             yRot = yaw;
             yRotO = yaw;
@@ -792,6 +1120,28 @@ public class HeyYaEntity extends StandEntity {
 
     // ======================= Тик =======================
 
+    /** Every 2 minutes Flowey switches to the next expression for 30 seconds. */
+    private void updateFloweyEmotion() {
+        if (getSkin() != SKIN_FLOWEY || tickCount <= 0 || tickCount % (2 * 60 * 20) != 0) {
+            return;
+        }
+        int current = entityData.get(FLOWEY_EMOTION_INDEX);
+        int next = current < 2 || current >= 5 ? 2 : current + 1;
+        entityData.set(FLOWEY_EMOTION_INDEX, next);
+        entityData.set(FLOWEY_EMOTION_UNTIL, tickCount + 30 * 20);
+    }
+
+    /** Every 2 minutes Capri switches to the next expression for 30 seconds. */
+    private void updateCapriEmotion() {
+        if (getSkin() != SKIN_CAPRI || tickCount <= 0 || tickCount % (2 * 60 * 20) != 0) {
+            return;
+        }
+        int current = entityData.get(CAPRI_EMOTION_INDEX);
+        int next = current < 3 || current >= 6 ? 3 : current + 1;
+        entityData.set(CAPRI_EMOTION_INDEX, next);
+        entityData.set(CAPRI_EMOTION_UNTIL, tickCount + 30 * 20);
+    }
+
     @Override
     public void tick() {
         // Пока стенд танцует на блоке дальше обычной дальности, перед проверками самого RotP ставим его к владельцу,
@@ -821,8 +1171,11 @@ public class HeyYaEntity extends StandEntity {
             }
             if (!level.isClientSide()) {
                 syncSkin(user);
+                updateFloweyEmotion();
+                updateCapriEmotion();
                 updateSpeechSchedule(user);
                 updateAutoFind();
+                updateMobEncounterReactions(user);
                 if (isDancing() && !ownerSleeping) {
                     updateDance(user);
                 }
@@ -882,8 +1235,9 @@ public class HeyYaEntity extends StandEntity {
             lastWarnTick = tickCount;
             sayDanger();
             ((PlayerEntity) user).displayClientMessage(
-                    new TranslationTextComponent(phraseSkin() != null
-                            ? "chat.heyya." + phraseSkin() + "_behind.warning" : "chat.heyya.hey_ya_behind.warning",
+                    new TranslationTextComponent(getSkin() == SKIN_CAPRI
+                            ? "chat.heyya.capri_behind.warning"
+                            : phraseSkin() != null ? "chat.heyya." + phraseSkin() + "_behind.warning" : "chat.heyya.hey_ya_behind.warning",
                             closestBehind.getDisplayName())
                     .withStyle(TextFormatting.RED), false);
         }

@@ -1,6 +1,7 @@
 package com.rotpaddon.heyya.effect;
 
 import com.rotpaddon.heyya.init.InitSounds;
+import com.rotpaddon.heyya.HeyYaConfig;
 
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.potion.Effect;
@@ -28,7 +29,7 @@ public class PanicEffect extends Effect {
 
     @Override
     public void applyEffectTick(LivingEntity entity, int amplifier) {
-        if (entity.level.isClientSide()) {
+        if (entity.level.isClientSide() || !HeyYaConfig.PANIC_EFFECT_ENABLED.get()) {
             return;
         }
         long now = entity.level.getGameTime();

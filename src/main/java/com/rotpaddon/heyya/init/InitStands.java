@@ -9,6 +9,7 @@ import com.github.standobyte.jojo.power.impl.stand.stats.StandStats;
 import com.github.standobyte.jojo.power.impl.stand.type.EntityStandType;
 import com.github.standobyte.jojo.power.impl.stand.type.StandType;
 import com.rotpaddon.heyya.AddonMain;
+import com.rotpaddon.heyya.HeyYaConfig;
 import com.rotpaddon.heyya.action.HeyYaCalmDown;
 import com.rotpaddon.heyya.action.HeyYaDance;
 import com.rotpaddon.heyya.action.HeyYaDanceCancel;
@@ -43,7 +44,7 @@ public class InitStands {
             () -> new HeyYaMotivation(new StandEntityAction.Builder()
                     .staminaCost(100)
                     .standRecoveryTicks(100)
-                    .cooldown(30 * 20)));       // перезарядка 30 секунд
+                    .cooldown(HeyYaConfig.MOTIVATION_COOLDOWN_SECONDS.get() * 20)));       // перезарядка 30 секунд
 
     // Способность 3: осторожно сзади (переключатель вкл/выкл), без перезарядки
     public static final RegistryObject<StandEntityAction> HEY_YA_WATCH_BEHIND = ACTIONS.register("hey_ya_watch_behind",
@@ -55,14 +56,14 @@ public class InitStands {
             () -> new HeyYaOreSense(new StandEntityAction.Builder()
                     .staminaCost(50)
                     .standRecoveryTicks(100)
-                    .cooldown(20 * 20)));       // перезарядка 20 секунд
+                    .cooldown(HeyYaConfig.ORE_SENSE_COOLDOWN_SECONDS.get() * 20)));       // перезарядка 20 секунд
 
     // Способность 5 (атакующая, 1-й ряд): "Брось это!" - светящаяся находка в 4-5 блоках от игрока
     public static final RegistryObject<StandEntityAction> HEY_YA_THROW_THIS = ACTIONS.register("hey_ya_throw_this",
             () -> new HeyYaThrowThis(new StandEntityAction.Builder()
                     .staminaCost(150)
                     .standRecoveryTicks(60)
-                    .cooldown(25 * 20)));       // перезарядка 25 секунд
+                    .cooldown(HeyYaConfig.THROW_THIS_COOLDOWN_SECONDS.get() * 20)));       // перезарядка 25 секунд
 
     // Способность 6 (2-й ряд): "Успокойся" - убирает Панику и даёт Уверенность (только при здоровье меньше 50%).
     // Перезарядка 75 сек считается внутри HeyYaCalmDown и стартует только после УДАЧНОГО использования.

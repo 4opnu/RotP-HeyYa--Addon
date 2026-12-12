@@ -4,6 +4,7 @@ import com.github.standobyte.jojo.action.stand.StandEntityAction;
 import com.github.standobyte.jojo.entity.stand.StandEntity;
 import com.github.standobyte.jojo.entity.stand.StandEntityTask;
 import com.github.standobyte.jojo.power.impl.stand.IStandPower;
+import com.rotpaddon.heyya.HeyYaConfig;
 import com.rotpaddon.heyya.entity.HeyYaEntity;
 import com.rotpaddon.heyya.init.InitEffects;
 
@@ -24,8 +25,6 @@ public class HeyYaCalmDown extends StandEntityAction {
     /** Доля здоровья, ниже которой способность работает. */
     public static final float HEALTH_THRESHOLD = 0.5F;
     public static final int CONFIDENCE_TICKS = 60 * 20;
-    /** Перезарядка 75 секунд. Стартует только когда способность реально сработала. */
-    public static final int COOLDOWN_TICKS = 75 * 20;
     private static final String READY_TIME_TAG = "heyya_calm_ready_time";
 
     public HeyYaCalmDown(StandEntityAction.Builder builder) {
@@ -47,7 +46,9 @@ public class HeyYaCalmDown extends StandEntityAction {
         if (user.getHealth() >= user.getMaxHealth() * HEALTH_THRESHOLD) {
             if (player != null) {
                 player.displayClientMessage(
-                        new TranslationTextComponent("chat.heyya.hey_ya_calm.not_needed")
+                        new TranslationTextComponent(standEntity instanceof HeyYaEntity
+                                ? ((HeyYaEntity) standEntity).phraseKey("calm.not_needed")
+                                : "chat.heyya.hey_ya_calm.not_needed")
                         .withStyle(TextFormatting.GRAY), true);
             }
             return;
@@ -56,16 +57,18 @@ public class HeyYaCalmDown extends StandEntityAction {
         // Перезарядка (если на этом игроке она ещё идёт - ничего не делаем)
         long now = world.getGameTime();
         long readyAt = user.getPersistentData().getLong(READY_TIME_TAG);
-        if (now < readyAt && readyAt - now <= COOLDOWN_TICKS) {
+        if (now < readyAt && readyAt - now <= HeyYaConfig.CALM_DOWN_COOLDOWN_SECONDS.get() * 20L) {
             if (player != null) {
                 long secondsLeft = (readyAt - now + 19) / 20;
                 player.displayClientMessage(
-                        new TranslationTextComponent("chat.heyya.hey_ya_calm.cooldown", secondsLeft)
+                        new TranslationTextComponent(standEntity instanceof HeyYaEntity
+                                ? ((HeyYaEntity) standEntity).phraseKey("calm.cooldown")
+                                : "chat.heyya.hey_ya_calm.cooldown", secondsLeft)
                         .withStyle(TextFormatting.GRAY), true);
             }
             return;
         }
-        user.getPersistentData().putLong(READY_TIME_TAG, now + COOLDOWN_TICKS);
+        user.getPersistentData().putLong(READY_TIME_TAG, now + HeyYaConfig.CALM_DOWN_COOLDOWN_SECONDS.get() * 20L);
 
         user.removeEffect(InitEffects.PANIC.get());
         user.removeEffect(InitEffects.TREMBLING_HANDS.get());

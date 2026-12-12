@@ -77,7 +77,9 @@ public class HeyYaOreSense extends StandEntityAction {
             }
             else {
                 player.displayClientMessage(
-                        new TranslationTextComponent("chat.heyya.hey_ya_ore_sense.none")
+                        new TranslationTextComponent(standEntity instanceof HeyYaEntity
+                                ? ((HeyYaEntity) standEntity).phraseKey("ore_sense.none")
+                                : "chat.heyya.hey_ya_ore_sense.none")
                         .withStyle(TextFormatting.GRAY), false);
             }
         }

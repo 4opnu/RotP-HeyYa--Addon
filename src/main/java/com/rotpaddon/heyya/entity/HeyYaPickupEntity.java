@@ -94,15 +94,20 @@ public class HeyYaPickupEntity extends Entity {
             return ActionResultType.PASS;
         }
         if (!level.isClientSide()) {
-            ItemStack stack = resourceLoot ? PickupLoot.rollResource(level.random) : PickupLoot.roll(level.random);
-            ItemStack shown = stack.copy();
-            if (!player.inventory.add(stack)) {
-                player.drop(stack, false);
+            java.util.List<ItemStack> rewards = resourceLoot
+                    ? java.util.Collections.singletonList(PickupLoot.rollResource(level.random))
+                    : PickupLoot.roll(level.random);
+            for (ItemStack reward : rewards) {
+                ItemStack stack = reward.copy();
+                ItemStack shown = stack.copy();
+                if (!player.inventory.add(stack)) {
+                    player.drop(stack, false);
+                }
+                player.displayClientMessage(
+                        new TranslationTextComponent("chat.heyya.hey_ya_pickup", shown.getHoverName())
+                        .withStyle(TextFormatting.AQUA), true);
             }
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.ITEM_PICKUP, SoundCategory.PLAYERS, 0.6F, 1.2F);
-            player.displayClientMessage(
-                    new TranslationTextComponent("chat.heyya.hey_ya_pickup", shown.getHoverName())
-                    .withStyle(TextFormatting.AQUA), true);
             remove();
         }
         return ActionResultType.sidedSuccess(level.isClientSide());

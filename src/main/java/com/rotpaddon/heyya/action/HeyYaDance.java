@@ -9,7 +9,7 @@ import com.rotpaddon.heyya.entity.HeyYaEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.text.TextFormatting;
-import net.minecraft.util.text.TranslationTextComponent;
+import net.minecraft.util.text.ITextComponent;
 import net.minecraft.world.World;
 
 /**
@@ -30,10 +30,10 @@ public class HeyYaDance extends StandEntityAction {
         if (world.isClientSide() || !(standEntity instanceof HeyYaEntity)) {
             return;
         }
-        TranslationTextComponent error = ((HeyYaEntity) standEntity).startDanceAtLookedBlock();
+        ITextComponent error = ((HeyYaEntity) standEntity).startDanceAtLookedBlock();
         LivingEntity user = userPower.getUser();
         if (error != null && user instanceof PlayerEntity) {
-            ((PlayerEntity) user).displayClientMessage(error.withStyle(TextFormatting.GRAY), true);
+            ((PlayerEntity) user).displayClientMessage(error, true);
         }
     }
 }

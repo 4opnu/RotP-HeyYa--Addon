@@ -38,6 +38,12 @@ public class HeyYaModel extends HumanoidStandModel<HeyYaEntity> {
     private ModelRenderer chest1;
     private ModelRenderer chest2;
 
+    // Корневой клип Verity из verity dance.bbmodel. Остальные скины эти поля не используют.
+    private boolean verityRootActive = false;
+    private final float[] verityRootPosition = new float[] {0F, 0F, 0F};
+    private final float[] verityRootRotation = new float[] {0F, 0F, 0F};
+    private final float[] verityRootScale = new float[] {1F, 1F, 1F};
+
     // Значения для обычного стенда. Наклон черепа из исходной модели Blockbench: 2.5 градуса, перед чуть вверх
     private static final float DEFAULT_SKULL_TILT = -0.0436F;
 
@@ -79,6 +85,7 @@ public class HeyYaModel extends HumanoidStandModel<HeyYaEntity> {
             float red, float green, float blue, float alpha) {
         matrixStack.pushPose();
         applyDanceRootTransform(matrixStack);
+        applyVerityRootTransform(matrixStack);
         matrixStack.scale(widthScale, 1.0F, 1.0F);
         super.renderToBuffer(matrixStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
         matrixStack.popPose();
@@ -90,6 +97,11 @@ public class HeyYaModel extends HumanoidStandModel<HeyYaEntity> {
         // Скин "Цветок": без сужения по ширине и без наклона черепа
         boolean flowey = entity.getSkin() == HeyYaEntity.SKIN_FLOWEY;
         boolean chara = entity.getSkin() == HeyYaEntity.SKIN_CHARA;
+        boolean verity = entity.getSkin() == HeyYaEntity.SKIN_VERITY;
+        verityRootActive = false;
+        verityRootPosition[0] = verityRootPosition[1] = verityRootPosition[2] = 0F;
+        verityRootRotation[0] = verityRootRotation[1] = verityRootRotation[2] = 0F;
+        verityRootScale[0] = verityRootScale[1] = verityRootScale[2] = 1F;
         widthScale = (flowey || chara) ? 1.0F : HeyYaEntity.MODEL_WIDTH_SCALE;
         skullTilt = (flowey || chara) ? 0.0F : DEFAULT_SKULL_TILT;
 
@@ -112,6 +124,19 @@ public class HeyYaModel extends HumanoidStandModel<HeyYaEntity> {
             else {
                 applyCharaAnimation(ticks);
             }
+        }
+        else if (verity && entity.isDancing() && !entity.isUserSleeping()) {
+            // Verity plays only the dance clip supplied in verity dance.bbmodel when the dance ability starts; the Blockbench clip is marked as a one-shot animation.
+            restoreBasePositions();
+            applyStandingPose(ticks);
+            float time = entity.getDanceTime(ticks - entity.tickCount) % VerityAnimations.DANCE_LENGTH;
+            applyVerityDance(time);
+        }
+        else if (verity && entity.getTalkIntensity(ticks - entity.tickCount) > 0F && !entity.isUserSleeping()) {
+            // The talk clip is triggered by each synced speak() event, once per chat line.
+            restoreBasePositions();
+            applyHangingPose(entity, ticks);
+            applyVerityTalk(entity.getTalkAnimationTime(ticks - entity.tickCount));
         }
         else if (entity.isUserSleeping()) {
             // Владелец спит в кровати: стенд лежит у него на животе. Обычный скин играет сон, остальные просто стоят
@@ -139,6 +164,12 @@ public class HeyYaModel extends HumanoidStandModel<HeyYaEntity> {
                 applyStandingPose(ticks);
                 applyFloweyDance(time);
             }
+            else if (entity.getSkin() == HeyYaEntity.SKIN_VERITY) {
+                // Музыка Verity длинная (около 122 с), а стандартная анимация танца повторяется своим коротким циклом.
+                float animationCycle = HeyYaEntity.DANCE_CYCLE_TICKS / 20.0F;
+                float cycleTime = entity.getDanceTime(ticks - entity.tickCount) % animationCycle;
+                applyDance(cycleTime * DanceAnimation.LENGTH / animationCycle);
+            }
             else {
                 restoreBasePositions();
                 applyStandingPose(ticks);
@@ -148,7 +179,44 @@ public class HeyYaModel extends HumanoidStandModel<HeyYaEntity> {
             restoreBasePositions();
             applyHangingPose(entity, ticks);
         }
-        applyTalkAnimation(entity, ticks);
+
+        // Conversation motion for the original, Flowey and Chara skins.
+        // Keep it additive so it also works on top of their idle/hanging poses.
+        if (!verity && !entity.isDancing() && !entity.isUserSleeping()
+                && entity.getTalkIntensity(ticks - entity.tickCount) > 0.0F) {
+            applyConversationMotion(entity, ticks);
+        }
+    }
+
+    private void applyConversationMotion(HeyYaEntity entity, float ticks) {
+        float talk = entity.getTalkIntensity(ticks - entity.tickCount);
+
+        if (entity.getSkin() == HeyYaEntity.SKIN_DEFAULT) {
+            // Original Hey Ya conversation animation restored from the older version.
+            float syllable = 0.6F * Math.abs(MathHelper.sin(ticks * 0.85F))
+                    + 0.4F * Math.abs(MathHelper.sin(ticks * 1.6F + 1.3F));
+
+            if (jaw != null) {
+                jaw.xRot = talk * (0.06F + 0.45F * syllable);
+            }
+            if (skull != null) {
+                skull.xRot = skullTilt - talk * 0.12F * syllable;
+                skull.yRot = talk * 0.07F * MathHelper.sin(ticks * 0.45F);
+                skull.zRot = talk * 0.04F * MathHelper.sin(ticks * 0.3F + 0.7F);
+            }
+            return;
+        }
+
+        // Keep the current dedicated conversation motion for Flowey and Chara.
+        float wave = MathHelper.sin(ticks * 0.95F);
+        if (skull != null && entity.getSkin() == HeyYaEntity.SKIN_FLOWEY) {
+            skull.yRot += wave * 0.075F * talk;
+            skull.xRot += MathHelper.sin(ticks * 0.65F) * 0.045F * talk;
+        }
+        if (entity.getSkin() == HeyYaEntity.SKIN_CHARA && head != null) {
+            head.xRot += wave * 0.11F * talk;
+            head.yRot += MathHelper.sin(ticks * 0.55F) * 0.07F * talk;
+        }
     }
 
     /** Скорость владельца в блоках/тик по горизонтали - от неё зависит раскачка. */
@@ -581,6 +649,41 @@ public class HeyYaModel extends HumanoidStandModel<HeyYaEntity> {
         }
     }
 
+    /** Устанавливает корневой масштаб из клипа talk Verity (анимация длится 0.5 секунды). */
+    private void applyVerityTalk(float time) {
+        // Repeat the talk clip for as long as the synchronized chat/voice activity is active.
+        float loopTime = time % VerityAnimations.TALK_LENGTH;
+        float[] scale = VerityAnimations.TALK_SCALE.at(loopTime);
+        System.arraycopy(scale, 0, verityRootScale, 0, 3);
+        verityRootActive = true;
+    }
+
+    /** Устанавливает корневые position/rotation/scale из клипа dance Verity. */
+    private void applyVerityDance(float time) {
+        System.arraycopy(VerityAnimations.DANCE_POSITION.at(time), 0, verityRootPosition, 0, 3);
+        System.arraycopy(VerityAnimations.DANCE_ROTATION.at(time), 0, verityRootRotation, 0, 3);
+        System.arraycopy(VerityAnimations.DANCE_SCALE.at(time), 0, verityRootScale, 0, 3);
+        verityRootActive = true;
+    }
+
+    /**
+     * Корневая кость stand из Blockbench вращает/масштабирует всю модель вокруг origin.
+     * Y в Minecraft направлена вниз, поэтому позиция и поворот X/Z преобразуются как в других клипах.
+     */
+    private void applyVerityRootTransform(MatrixStack matrixStack) {
+        if (!verityRootActive) {
+            return;
+        }
+        matrixStack.translate(
+                verityRootPosition[0] / 16.0F,
+                -verityRootPosition[1] / 16.0F,
+                verityRootPosition[2] / 16.0F);
+        matrixStack.mulPose(Vector3f.ZP.rotation((float) Math.toRadians(-verityRootRotation[2])));
+        matrixStack.mulPose(Vector3f.YP.rotation((float) Math.toRadians(verityRootRotation[1])));
+        matrixStack.mulPose(Vector3f.XP.rotation((float) Math.toRadians(-verityRootRotation[0])));
+        matrixStack.scale(verityRootScale[0], verityRootScale[1], verityRootScale[2]);
+    }
+
     /** Спокойная стойка: руки и ноги опущены, лёгкое дыхание. Для скинов на блоке и для обычного после танца. */
     private void applyStandingPose(float ticks) {
         ModelRenderer[] still = { body, upperPart, torso, leftLeg, rightLeg };
@@ -638,23 +741,5 @@ public class HeyYaModel extends HumanoidStandModel<HeyYaEntity> {
         }
     }
 
-    private void applyTalkAnimation(HeyYaEntity entity, float ticks) {
-        float partialTick = ticks - entity.tickCount;
-        float talk = entity.getTalkIntensity(partialTick);
 
-        // "Слоги": две накладывающиеся волны дают неровный, похожий на речь ритм (0..1)
-        float syllable = 0.6F * Math.abs(MathHelper.sin(ticks * 0.85F))
-                + 0.4F * Math.abs(MathHelper.sin(ticks * 1.6F + 1.3F));
-
-        if (jaw != null) {
-            // Положительный угол - передний край челюсти опускается (рот открывается)
-            jaw.xRot = talk * (0.06F + 0.45F * syllable);
-        }
-        if (skull != null) {
-            // На открытии рта череп слегка запрокидывается и покачивается из стороны в сторону
-            skull.xRot = skullTilt - talk * 0.12F * syllable;
-            skull.yRot = talk * 0.07F * MathHelper.sin(ticks * 0.45F);
-            skull.zRot = talk * 0.04F * MathHelper.sin(ticks * 0.3F + 0.7F);
-        }
-    }
 }

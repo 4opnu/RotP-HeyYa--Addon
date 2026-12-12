@@ -37,6 +37,17 @@ public class KillStreakReaction {
 
     @SubscribeEvent
     public static void onLivingDeath(LivingDeathEvent event) {
+        // Реакция стенда на смерть владельца: отдельная реплика для каждого скина.
+        if (event.getEntityLiving() instanceof PlayerEntity) {
+            PlayerEntity deadPlayer = (PlayerEntity) event.getEntityLiving();
+            if (!deadPlayer.level.isClientSide()) {
+                HeyYaEntity summonedStand = AdvancementReactions.findStand(deadPlayer);
+                if (summonedStand != null) {
+                    summonedStand.sayDeathReaction();
+                }
+            }
+        }
+
         Entity killer = event.getSource().getEntity();
         LivingEntity victim = event.getEntityLiving();
         if (!(killer instanceof PlayerEntity) || !(victim instanceof MobEntity)) {

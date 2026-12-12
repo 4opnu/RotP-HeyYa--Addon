@@ -3,7 +3,6 @@ package com.rotpaddon.heyya.init;
 import com.rotpaddon.heyya.AddonMain;
 import com.rotpaddon.heyya.entity.HeyYaPickupEntity;
 import com.rotpaddon.heyya.entity.OreGlowEntity;
-import com.rotpaddon.heyya.entity.ThrownCobblestoneEntity;
 
 import net.minecraft.entity.EntityClassification;
 import net.minecraft.entity.EntityType;
@@ -25,14 +24,6 @@ public class InitEntities {
             .fireImmune()
             .noSave()
             .build(AddonMain.MOD_ID + ":hey_ya_pickup"));
-
-    // Брошенный булыжник
-    public static final RegistryObject<EntityType<ThrownCobblestoneEntity>> THROWN_COBBLESTONE = ENTITIES.register("thrown_cobblestone",
-            () -> EntityType.Builder.<ThrownCobblestoneEntity>of(ThrownCobblestoneEntity::new, EntityClassification.MISC)
-            .sized(0.25F, 0.25F)
-            .clientTrackingRange(4)
-            .updateInterval(10)
-            .build(AddonMain.MOD_ID + ":thrown_cobblestone"));
 
     // Светящийся блок руды ("Ты пропустил это!")
     public static final RegistryObject<EntityType<OreGlowEntity>> ORE_GLOW = ENTITIES.register("ore_glow",

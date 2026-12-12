@@ -7,6 +7,7 @@ import java.util.Random;
 
 import com.mojang.blaze3d.matrix.MatrixStack;
 import com.rotpaddon.heyya.AddonMain;
+import com.rotpaddon.heyya.HeyYaConfig;
 import com.rotpaddon.heyya.init.InitEffects;
 
 import net.minecraft.client.Minecraft;
@@ -51,7 +52,7 @@ public class PanicOverlay {
         }
         Minecraft mc = Minecraft.getInstance();
         PlayerEntity player = mc.player;
-        boolean panic = player != null && player.hasEffect(InitEffects.PANIC.get());
+        boolean panic = HeyYaConfig.PANIC_EFFECT_ENABLED.get() && player != null && player.hasEffect(InitEffects.PANIC.get());
 
         intensity = panic ? Math.min(1F, intensity + 0.05F) : Math.max(0F, intensity - 0.04F);
         ticks++;

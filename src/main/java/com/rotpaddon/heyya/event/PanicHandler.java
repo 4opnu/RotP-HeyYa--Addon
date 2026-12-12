@@ -2,6 +2,7 @@ package com.rotpaddon.heyya.event;
 
 import com.github.standobyte.jojo.power.impl.stand.IStandPower;
 import com.rotpaddon.heyya.AddonMain;
+import com.rotpaddon.heyya.HeyYaConfig;
 import com.rotpaddon.heyya.init.InitEffects;
 
 import net.minecraft.entity.LivingEntity;
@@ -63,7 +64,8 @@ public class PanicHandler {
         }
 
         // 1) Дрожащие руки уже действуют (повторный урон) - может выпасть предмет
-        if (entity.hasEffect(InitEffects.TREMBLING_HANDS.get())
+        if (HeyYaConfig.TREMBLING_HANDS_EFFECT_ENABLED.get()
+                && entity.hasEffect(InitEffects.TREMBLING_HANDS.get())
                 && entity.level.random.nextFloat() < DROP_CHANCE) {
             dropHeldItem((PlayerEntity) entity);
         }
@@ -73,10 +75,12 @@ public class PanicHandler {
             return;
         }
         float maxHealth = entity.getMaxHealth();
-        if (healthAfter < maxHealth * TREMBLING_HEALTH_THRESHOLD) {
+        if (HeyYaConfig.TREMBLING_HANDS_EFFECT_ENABLED.get()
+                && healthAfter < maxHealth * TREMBLING_HEALTH_THRESHOLD) {
             entity.addEffect(new EffectInstance(InitEffects.TREMBLING_HANDS.get(), TREMBLING_TICKS, 0, false, true, true));
         }
-        if (healthAfter < maxHealth * HEALTH_THRESHOLD) {
+        if (HeyYaConfig.PANIC_EFFECT_ENABLED.get()
+                && healthAfter < maxHealth * HEALTH_THRESHOLD) {
             entity.addEffect(new EffectInstance(InitEffects.PANIC.get(), PANIC_TICKS, 0, false, true, true));
         }
     }

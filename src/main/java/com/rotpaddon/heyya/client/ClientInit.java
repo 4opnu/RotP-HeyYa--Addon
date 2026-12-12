@@ -7,8 +7,6 @@ import com.rotpaddon.heyya.client.render.OreGlowRenderer;
 import com.rotpaddon.heyya.init.InitEntities;
 import com.rotpaddon.heyya.init.InitStands;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.entity.SpriteRenderer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.client.registry.RenderingRegistry;
@@ -26,8 +24,5 @@ public class ClientInit {
                 InitEntities.PICKUP.get(), HeyYaPickupRenderer::new);
         RenderingRegistry.registerEntityRenderingHandler(
                 InitEntities.ORE_GLOW.get(), OreGlowRenderer::new);
-        RenderingRegistry.registerEntityRenderingHandler(
-                InitEntities.THROWN_COBBLESTONE.get(),
-                manager -> new SpriteRenderer<>(manager, Minecraft.getInstance().getItemRenderer()));
     }
 }

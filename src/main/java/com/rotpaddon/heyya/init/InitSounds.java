@@ -44,6 +44,20 @@ public class InitSounds {
     public static final RegistryObject<SoundEvent> HEY_YA_CHARA_ORE = register("hey_ya_chara_ore");
     public static final RegistryObject<SoundEvent> HEY_YA_CHARA_DANGER = register("hey_ya_chara_danger");
 
+    // Отдельные события и файлы голоса Capri (аудио основано на голосе Chara).
+    public static final RegistryObject<SoundEvent> HEY_YA_CAPRI_TALK_1 = register("hey_ya_capri_talk_1");
+    public static final RegistryObject<SoundEvent> HEY_YA_CAPRI_TALK_2 = register("hey_ya_capri_talk_2");
+    public static final RegistryObject<SoundEvent> HEY_YA_CAPRI_TALK_3 = register("hey_ya_capri_talk_3");
+
+    /** Реплика разговора скина Capri по номеру 0..2. */
+    public static SoundEvent capriTalk(int index) {
+        switch (index) {
+        case 0: return HEY_YA_CAPRI_TALK_1.get();
+        case 1: return HEY_YA_CAPRI_TALK_2.get();
+        default: return HEY_YA_CAPRI_TALK_3.get();
+        }
+    }
+
     /** Реплика разговора скина "Chara" по номеру 0..2. */
     public static SoundEvent charaTalk(int index) {
         switch (index) {
@@ -70,6 +84,12 @@ public class InitSounds {
 
     // Музыка танца Chara (assets/heyya/sounds/chara_dance_music.ogg, 22.06 с)
     public static final RegistryObject<SoundEvent> CHARA_DANCE_MUSIC = register("chara_dance_music");
+
+    // Музыка танца Verity (отдельный трек, не затрагивает остальные скины)
+    public static final RegistryObject<SoundEvent> VERITY_DANCE_MUSIC = register("verity_dance_music");
+
+    // Музыка танца Capri: отдельное событие и файл, использует обычный трек Hey Ya.
+    public static final RegistryObject<SoundEvent> CAPRI_DANCE_MUSIC = register("capri_dance_music");
 
     // Тяжёлое дыхание во время Паники
     public static final RegistryObject<SoundEvent> HEY_YA_PANIC_BREATH = register("hey_ya_panic_breath");
